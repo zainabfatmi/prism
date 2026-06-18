@@ -194,6 +194,10 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	protected boolean restrictStratToReach = true;
 	// Do bisimulation minimisation before model checking?
 	protected boolean doBisim = false;
+	// Method to use for bisimulation minimisation
+	protected String bisimMethod = null;
+	// Calculate bisimilarity distances?
+	protected boolean calcDistances = false;
 
 	// A few miscellaneous options (i.e. defunct/hidden/undocumented/etc.)
 	// See constructor below for default values
@@ -765,6 +769,14 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		this.doBisim = doBisim;
 	}
 
+	/**
+	 * Specify whether or not to calculate bisimilarity distances.
+	 */
+	public void setCalcDistances(boolean calcDistances)
+	{
+		this.calcDistances = calcDistances;
+	}
+
 	public void setDoReach(boolean b) throws PrismException
 	{
 		doReach = b;
@@ -801,6 +813,11 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	public void setTestUMB(boolean testUMB)
 	{
 		this.testUMB = testUMB;
+	}
+
+	public void setBisimMethod(String bisimMethod)
+	{
+		this.bisimMethod = bisimMethod;
 	}
 
 	// Get methods
@@ -1086,6 +1103,11 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		return doBisim;
 	}
 
+	public boolean getCalcDistances()
+	{
+		return calcDistances;
+	}
+
 	public boolean getDoReach()
 	{
 		return doReach;
@@ -1114,6 +1136,11 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 	public int getReachMethod()
 	{
 		return reachMethod;
+	}
+
+	public String getBisimMethod()
+	{
+		return bisimMethod;
 	}
 
 	/**
@@ -4482,6 +4509,8 @@ public class Prism extends PrismComponent implements PrismSettingsListener
 		mc.setGenStrat(genStrat);
 		mc.setRestrictStratToReach(restrictStratToReach);
 		mc.setDoBisim(doBisim);
+		mc.setBisimMethod(bisimMethod);
+		mc.setCalcDistances(calcDistances);
 
 		return mc;
 	}

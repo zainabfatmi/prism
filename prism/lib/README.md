@@ -20,6 +20,10 @@ This folder contains the following libraries:
 +--- org.apache.logging.log4j:log4j-core:2.24.0
 |    \--- org.apache.logging.log4j:log4j-api:2.24.0
 \--- org.junit.platform:junit-platform-console-standalone:1.7.2
++--- com.google.ortools:ortools-java:9.15.6755
+|    \--- com.google.protobuf:protobuf-java:4.34.1
+|    \--- net.java.dev.jna:jna-platform:5.18.1
+|         \--- net.java.dev.jna:jna:5.18.1
 ```
 
 See here for more details and links:
