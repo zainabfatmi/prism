@@ -164,11 +164,19 @@ public class DefaultBisimulation<Value> extends Bisimulation<Value>
 	 */
 	protected void mdpBisimilarity(MDP<Value> model, Evaluator<Value> eval)
 	{
-		Rewards<Value> rewards = model.getNumRewards() > 0 ? model.getRewards(0) : null;
+		// Collect all reward structures that carry transition rewards
+		List<Rewards<Value>> transRewardsList = new ArrayList<>();
+		for (int r = 0; r < model.getNumRewards(); r++) {
+			Rewards<Value> rs = model.getRewards(r);
+			if (rs.hasTransitionRewards()) {
+				transRewardsList.add(rs);
+			}
+		}
+
 		/* the existing states are action states, and we create a probabilistic state for each distribution */
 		List<Map<Object, Set<Integer>>> actionStates = new ArrayList<Map<Object, Set<Integer>>>(numStates);
 		List<Map<Integer, Value>> probabilisticStates = new ArrayList<Map<Integer, Value>>(numStates);
-		List<Value> transitionRewards = new ArrayList<Value>(numStates);
+		List<List<Value>> transitionRewards = new ArrayList<List<Value>>(numStates);
 		int numProbabilisticStates = 0;
 		for (int source = 0; source < numStates; source++) {
 			Map<Object, Set<Integer>> actionState = new HashMap<Object, Set<Integer>>();
@@ -179,8 +187,12 @@ public class DefaultBisimulation<Value> extends Bisimulation<Value>
 				}
 				actionState.get(action).add(numProbabilisticStates);
 
-				Value reward = (rewards != null) ? rewards.getTransitionReward(source, actionId) : eval.zero();
-				transitionRewards.add(reward);
+				// One reward value per transition-reward structure, forming a tuple
+				List<Value> rewardTuple = new ArrayList<>(transRewardsList.size());
+				for (Rewards<Value> rs : transRewardsList) {
+					rewardTuple.add(rs.getTransitionReward(source, actionId));
+				}
+				transitionRewards.add(rewardTuple);
 
 				Map<Integer, Value> probabilisticState = new HashMap<Integer, Value>();
 				Iterator<Entry<Integer, Value>> iter = model.getTransitionsIterator(source, actionId);
@@ -204,15 +216,16 @@ public class DefaultBisimulation<Value> extends Bisimulation<Value>
 		/* set up the probabilistic blocks */
 		int[] probabilisticPartition = new int[numProbabilisticStates];
 		int numProbabilisticBlocks = 0;
-		// initialise probabilistic partition using transition rewards
-		if (rewards != null && rewards.hasTransitionRewards()) {
-			Map<Value, Integer> rewardToBlock = new HashMap<>();
+		// initialise probabilistic partition using (tuples of) transition rewards
+		if (!transRewardsList.isEmpty()) {
+			Map<List<Value>, Integer> rewardToBlock = new HashMap<>();
 			for (int source = 0; source < numProbabilisticStates; source++) {
-				Value reward = transitionRewards.get(source);
-				if (rewardToBlock.containsKey(reward)) {
-					probabilisticPartition[source] = rewardToBlock.get(reward);
+				List<Value> rewardTuple = transitionRewards.get(source);
+				Integer block = rewardToBlock.get(rewardTuple);
+				if (block != null) {
+					probabilisticPartition[source] = block;
 				} else {
-					rewardToBlock.put(reward, numProbabilisticBlocks);
+					rewardToBlock.put(rewardTuple, numProbabilisticBlocks);
 					probabilisticPartition[source] = numProbabilisticBlocks;
 					numProbabilisticBlocks++;
 				}

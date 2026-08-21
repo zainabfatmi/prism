@@ -68,6 +68,7 @@ public abstract class Bisimulation<Value> extends PrismComponent
 	/** The signatures of each block in the final partition. */
 	private Map<Integer, Distribution<Value>> probabilities;
 	private Map<Integer, Map<Object, Set<Distribution<Value>>>> mdpProbabilities;
+	private Map<Integer, Map<Object, Map<Distribution<Value>, List<Value>>>> mdpTransitionRewards;
 
 	/**
 	 * Constructs a new Bisimulation object. Such a constructor must be defined in extending classes.
@@ -87,8 +88,12 @@ public abstract class Bisimulation<Value> extends PrismComponent
 	{
 		switch (model.getModelType()) {
 			case DTMC:
+				mainLog.println("Warning: Bisimulation minimisation does not yet account for transition rewards in " +
+					model.getModelType() + "s");
 				return computeMinimisedDTMC((DTMC<Value>) model);
 			case CTMC:
+				mainLog.println("Warning: Bisimulation minimisation does not yet account for transition rewards in " +
+						model.getModelType() + "s");
 				return computeMinimisedCTMC((CTMC<Value>) model);
 			case MDP:
 				return computeMinimisedMDP((MDP<Value>) model);
@@ -119,7 +124,7 @@ public abstract class Bisimulation<Value> extends PrismComponent
 			return dtmcNew;
 		} /* If the state space was not minimised, do not create a reduced model */
 		timer = System.currentTimeMillis() - timer;
-		mainLog.println("Minimisation: " + numStates + " to " + numBlocks + " States");
+		mainLog.println("State space was not minimised.");
 		mainLog.println("Time for bisimulation computation: " + timer / 1000.0 + " seconds.");
 		return dtmc;
 	}
@@ -145,7 +150,7 @@ public abstract class Bisimulation<Value> extends PrismComponent
 			return ctmcNew;
 		} /* If the state space was not minimised, do not create a reduced model */
 		timer = System.currentTimeMillis() - timer;
-		mainLog.println("Minimisation: " + numStates + " to " + numBlocks + " States");
+		mainLog.println("State space was not minimised.");
 		mainLog.println("Time for bisimulation computation: " + timer / 1000.0 + " seconds.");
 		return ctmc;
 	}
@@ -165,6 +170,7 @@ public abstract class Bisimulation<Value> extends PrismComponent
 		if (minimised) {
 			MDPSimple<Value> mdpNew = buildReducedMDP(mdp);
 			attachAnnotations(mdp, mdpNew);
+			attachTransitionRewards(mdp, mdpNew);
 			timer = System.currentTimeMillis() - timer;
 			mainLog.println("Minimisation: " + numStates + " to " + numBlocks + " States");
 			mainLog.println("Time for bisimulation computation: " + timer / 1000.0 + " seconds.");
@@ -287,31 +293,53 @@ public abstract class Bisimulation<Value> extends PrismComponent
 		BitSet bs1, bs0;
 		numStates = model.getNumStates();
 		partition = new int[numStates];
-		Rewards<Value> rewards = model.getNumRewards() > 0 ? model.getRewards(0) : null;
 
 		// Initial partition: reward BitSets if available, otherwise use the first proposition
 		List<BitSet> all = new ArrayList<>();
-		int propStart = 0;
-		if (rewards != null && rewards.hasStateRewards()) {
-			Map<Value, BitSet> rewardBSs = new HashMap<>();
-			for (int s = 0; s < numStates; s++) {
-				rewardBSs.computeIfAbsent(rewards.getStateReward(s), r -> new BitSet()).set(s);
+		int propStart = 1;
+		for (int i = 0; i < model.getNumRewards(); i++) {
+			Rewards<Value> rewards = model.getRewards(i);
+			if (rewards.hasStateRewards()) {
+				Map<Value, BitSet> rewardBSs = new HashMap<>();
+				for (int s = 0; s < numStates; s++) {
+					rewardBSs.computeIfAbsent(rewards.getStateReward(s), r -> new BitSet()).set(s);
+				}
+				if (propStart == 1) {
+					// First reward structure with state rewards: just take its blocks
+					all.addAll(rewardBSs.values());
+					propStart = 0;
+				} else {
+					// Refine the existing blocks by intersecting with this reward structure's blocks
+					List<BitSet> refined = new ArrayList<>();
+					for (BitSet bs : all) {
+						for (BitSet rewardBlock : rewardBSs.values()) {
+							BitSet intersect = (BitSet) bs.clone();
+							intersect.and(rewardBlock);
+							if (!intersect.isEmpty()) {
+								refined.add(intersect);
+							}
+						}
+					}
+					all = refined;
+				}
 			}
-			all.addAll(rewardBSs.values());
-		} else if (!propBSs.isEmpty()) {
-			bs1 = (BitSet) propBSs.get(0).clone();
-			bs0 = (BitSet) bs1.clone();
-			bs0.flip(0, numStates);
-			all.add(bs1);
-			all.add(bs0);
-			propStart = 1;
-		} else {
-			// no labels
-			for (int s = 0; s < numStates; s++) {
-				partition[s] = 0;
+		}
+		if (propStart == 1) {
+			// no state rewards
+			if (!propBSs.isEmpty()) {
+				bs1 = (BitSet) propBSs.get(0).clone();
+				bs0 = (BitSet) bs1.clone();
+				bs0.flip(0, numStates);
+				all.add(bs1);
+				all.add(bs0);
+			} else {
+				// no labels
+				for (int s = 0; s < numStates; s++) {
+					partition[s] = 0;
+				}
+				numBlocks = 1;
+				return;
 			}
-			numBlocks = 1;
-			return;
 		}
 
 		// Compute all non-empty combinations of propositions
@@ -376,24 +404,39 @@ public abstract class Bisimulation<Value> extends PrismComponent
 
 	/**
 	 * Computes the signatures (lifting of the probability distribution) of each
-	 * block in the current partition and stores it in {@code probabilities}.
+	 * block in the current partition and stores it in {@code mdpProbabilities}.
+	 * Also records, for each lifted distribution, the transition reward tuple
+	 * (one per reward structure) taken from a representative (state, action)
+	 * pair, stored in {@code mdpTransitionRewards}.
 	 *
 	 * @param mdp  The MDP
 	 * @param eval the evaluator to manipulate values.
 	 */
 	protected void mdpLifting(MDP<Value> mdp, Evaluator<Value> eval)
 	{
+		// All reward structures that carry transition rewards, in original index order
+		List<Rewards<Value>> transRewardsList = new ArrayList<>();
+		for (int r = 0; r < mdp.getNumRewards(); r++) {
+			Rewards<Value> rs = mdp.getRewards(r);
+			if (rs.hasTransitionRewards()) {
+				transRewardsList.add(rs);
+			}
+		}
+
 		/* mdpProbabilities.get(s) is the actions and associated signatures of states in block s */
 		mdpProbabilities = new HashMap<Integer, Map<Object, Set<Distribution<Value>>>>(numBlocks);
+		/* mdpTransitionRewards.get(s).get(action).get(distribution) is the reward tuple
+		 * (one value per structure in transRewardsList) for that lifted choice */
+		mdpTransitionRewards = new HashMap<Integer, Map<Object, Map<Distribution<Value>, List<Value>>>>(numBlocks);
+
 		for (int source = 0; source < numStates; source++) {
 			int blockOfSource = partition[source];
 			if (!mdpProbabilities.containsKey(blockOfSource)) {
 				int numActions = mdp.getNumChoices(source);
 				Map<Object, Set<Distribution<Value>>> actionDistributions = new HashMap<Object, Set<Distribution<Value>>>(numActions);
-				// System.out.println(blockOfSource + " " + numActions);
+				Map<Object, Map<Distribution<Value>, List<Value>>> actionRewards = new HashMap<>(numActions);
 				for (int actionId = 0; actionId < numActions; actionId++) {
 					Object action = mdp.getAction(source, actionId);
-					// System.out.println(action);
 					Distribution<Value> distNew = new Distribution<Value>(eval);
 					Iterator<Map.Entry<Integer, Value>> iter = mdp.getTransitionsIterator(source, actionId);
 					while (iter.hasNext()) {
@@ -402,10 +445,23 @@ public abstract class Bisimulation<Value> extends PrismComponent
 					}
 					if (!actionDistributions.containsKey(action)) {
 						actionDistributions.put(action, new HashSet<Distribution<Value>>());
+						actionRewards.put(action, new HashMap<Distribution<Value>, List<Value>>());
 					}
 					actionDistributions.get(action).add(distNew);
+
+					// Record reward tuple for this distribution, if not already recorded
+					// (bisimilar choices collapsing to the same distribution must agree on reward)
+					Map<Distribution<Value>, List<Value>> rewardsForAction = actionRewards.get(action);
+					if (!rewardsForAction.containsKey(distNew)) {
+						List<Value> rewardTuple = new ArrayList<>(transRewardsList.size());
+						for (Rewards<Value> rs : transRewardsList) {
+							rewardTuple.add(rs.getTransitionReward(source, actionId));
+						}
+						rewardsForAction.put(distNew, rewardTuple);
+					}
 				}
 				mdpProbabilities.put(blockOfSource, actionDistributions);
+				mdpTransitionRewards.put(blockOfSource, actionRewards);
 			}
 		}
 	}
@@ -454,15 +510,66 @@ public abstract class Bisimulation<Value> extends PrismComponent
 		}
 
 		// Build state rewards for the minimised model
-		if (model.getNumRewards() > 0) {
-			Rewards<Value> rewards = model.getRewards(0);
+		for (int r = 0; r < model.getNumRewards(); r++) {
+			Rewards<Value> rewards = model.getRewards(r);
 			if (rewards.hasStateRewards()) {
 				RewardsSimple<Value> rewardsNew = new RewardsSimple<Value>(numBlocks);
 				for (int i = 0; i < numStates; i++) {
 					rewardsNew.setStateReward(partition[i], rewards.getStateReward(i));
 				}
-				modelNew.addRewards(model.getRewardName(0), model.getRewardPosition(0), rewardsNew);
+				modelNew.addRewards(model.getRewardName(r), model.getRewardPosition(r), rewardsNew);
 			}
+		}
+	}
+
+	/**
+	 * Attach transition rewards to the minimised MDP, using the reward tuples
+	 * computed by {@code mdpLifting}. Must be called after {@code buildReducedMDP}
+	 * (so {@code mdpProbabilities}/{@code mdpTransitionRewards} are populated) and
+	 * iterates {@code mdpProbabilities} in the same order as {@code buildReducedMDP},
+	 * so choice indices line up.
+	 *
+	 * @param model     The original model
+	 * @param modelNew  The minimised model
+	 */
+	protected void attachTransitionRewards(MDP<Value> model, MDPSimple<Value> modelNew)
+	{
+		List<Rewards<Value>> transRewardsList = new ArrayList<>();
+		List<Integer> transRewardsIndices = new ArrayList<>();
+		for (int r = 0; r < model.getNumRewards(); r++) {
+			Rewards<Value> rs = model.getRewards(r);
+			if (rs.hasTransitionRewards()) {
+				transRewardsList.add(rs);
+				transRewardsIndices.add(r);
+			}
+		}
+		if (transRewardsList.isEmpty()) {
+			return;
+		}
+
+		List<RewardsSimple<Value>> rewardsNewList = new ArrayList<>(transRewardsList.size());
+		for (int k = 0; k < transRewardsList.size(); k++) {
+			rewardsNewList.add(new RewardsSimple<Value>(numBlocks));
+		}
+
+		for (int i = 0; i < numBlocks; i++) {
+			int choiceIndex = 0;
+			for (Map.Entry<Object, Set<Distribution<Value>>> entry : mdpProbabilities.get(i).entrySet()) {
+				Object action = entry.getKey();
+				Map<Distribution<Value>, List<Value>> rewardsForAction = mdpTransitionRewards.get(i).get(action);
+				for (Distribution<Value> distribution : entry.getValue()) {
+					List<Value> rewardTuple = rewardsForAction.get(distribution);
+					for (int k = 0; k < rewardsNewList.size(); k++) {
+						rewardsNewList.get(k).setTransitionReward(i, choiceIndex, rewardTuple.get(k));
+					}
+					choiceIndex++;
+				}
+			}
+		}
+
+		for (int k = 0; k < transRewardsList.size(); k++) {
+			int r = transRewardsIndices.get(k);
+			modelNew.addRewards(model.getRewardName(r), model.getRewardPosition(r), rewardsNewList.get(k));
 		}
 	}
 
