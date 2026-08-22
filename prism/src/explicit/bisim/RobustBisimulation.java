@@ -44,6 +44,10 @@ import prism.PrismComponent;
 
 /**
  * Performs robust bisimulation minimisation for explicit-state models.
+ *
+ * Implements the algorithm described in the paper "Robust probabilistic
+ * bisimilarity for labelled Markov chains" by Fatmi, Kiefer, Parker,
+ * and van Breugel.
  */
 public class RobustBisimulation<Value> extends DefaultBisimulation<Value>
 {

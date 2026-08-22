@@ -47,6 +47,17 @@ import prism.PrismComponent;
 
 /**
  * Method to perform bisimulation minimisation for explicit-state models.
+ *
+ * <p>The implementation uses elements of the algorithms described in the
+ * following papers:</p>
+ * <ul>
+ *   <li>"Optimal state-space lumping of Markov chains" by Derisavi,
+ *       Hermanns, and Sanders.</li>
+ *   <li>"Signature-based symbolic algorithm for optimal Markov chain
+ *       lumping" by Derisavi.</li>
+ *   <li>"An efficient algorithm to determine probabilistic bisimulation"
+ *       by Groote, Verduzco, and de Vink.</li>
+ * </ul>
  */
 public class DefaultBisimulation<Value> extends Bisimulation<Value>
 {

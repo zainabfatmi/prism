@@ -33,6 +33,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Performs structurally-robust bisimulation minimisation for explicit-state models.
+ */
 public class StructurallyRobustBisimulation<Value> extends RobustBisimulation<Value>
 {
 	List<Set<Integer>> S;

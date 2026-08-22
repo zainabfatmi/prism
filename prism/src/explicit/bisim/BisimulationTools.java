@@ -48,7 +48,7 @@ public class BisimulationTools<Value>
 	protected final String OLD = "old";
 	protected final String ROBUST = "robust";
 	protected final String SROBUST = "structurally-robust";
-	protected final String ULE = "ule";
+	protected final String UE = "universal";
 
 	/**
 	 * Perform bisimulation minimisation on a model.
@@ -79,8 +79,8 @@ public class BisimulationTools<Value>
 				case (OLD):
 					bisim = new OldBisimulationMethod<Value>(parent);
 					break;
-				case (ULE):
-					bisim = new ULE<Value>(parent);
+				case (UE):
+					bisim = new UniversalBisimulation<Value>(parent);
 					break;
 				default:
 					/* use reflection */

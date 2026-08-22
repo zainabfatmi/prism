@@ -33,10 +33,16 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 
-public class ULE<Value> extends Bisimulation<Value>
+/**
+ * Performs universal bisimulation minimisation for explicit-state models.
+ *
+ * Implements the algorithm described in the paper "Perturbation equivalence
+ * in labelled Markov chains" by Fatmi, Kiefer, Main, and Parker.
+ */
+public class UniversalBisimulation<Value> extends Bisimulation<Value>
 {
 
-	public ULE(PrismComponent parent)
+	public UniversalBisimulation(PrismComponent parent)
 	{
 		super(parent);
 	}
